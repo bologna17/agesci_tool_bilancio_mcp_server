@@ -116,7 +116,10 @@ def registra_strumenti(server: MCPServer, ottieni_sessione: Callable[[], Session
     '''Registra gli strumenti; `ottieni_sessione` restituisce la sessione dell'utente corrente'''
 
     async def esegui(lavoro: Callable[[Sessione], T]) -> T:
-        sessione = ottieni_sessione()
+        try:
+            sessione = ottieni_sessione()
+        except SessioneScaduta as e:
+            raise _traduci_errore(e) from e
 
         def in_thread():
             with sessione.lock:

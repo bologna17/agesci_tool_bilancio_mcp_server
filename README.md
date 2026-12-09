@@ -41,3 +41,30 @@ TB_CODICE_SOCIO=... TB_PASSWORD=... bilancio-mcp stdio
 ```
 
 Le credenziali servono solo per il login iniziale e non vengono salvate.
+
+## Servizio web con login per utente (http)
+
+```bash
+BILANCIO_MCP_URL=https://mcp.esempio.it bilancio-mcp http
+```
+
+L'assistente si collega a `https://mcp.esempio.it/mcp` come connettore personalizzato. Al primo
+uso viene aperta la pagina `/login` del server: l'utente inserisce codice socio e password
+BuonaStrada, il server accede a Tool Bilancio, scarta la password e tiene solo il token di
+accesso, che dura 7 giorni. Alla scadenza viene chiesto un nuovo login.
+
+| Variabile | Significato | Predefinito |
+| --- | --- | --- |
+| `BILANCIO_MCP_URL` | indirizzo pubblico HTTPS, porta 443, senza percorso | obbligatoria |
+| `BILANCIO_MCP_HOST`, `BILANCIO_MCP_PORTA` | dove ascolta il server (dietro un reverse proxy) | `127.0.0.1`, `8000` |
+| `BILANCIO_MCP_DATI` | cartella per i client OAuth registrati | `dati` |
+| `BILANCIO_MCP_GESTORE` | chi gestisce il servizio, mostrato nella pagina di login | |
+| `BILANCIO_MCP_CONTATTO` | contatto mostrato nella pagina di login | |
+| `BILANCIO_MCP_PROXY_FIDATI` | indirizzi del reverse proxy | `127.0.0.1` |
+
+Devono essere raggiungibili da internet senza altre protezioni: `/mcp`, `/login`, `/authorize`,
+`/token`, `/register`, `/revoke`, `/.well-known/...` e `/health`. La protezione è data dall'OAuth
+del server.
+
+Sessioni e token sono solo in memoria: dopo un riavvio del server gli utenti devono rifare il login.
+I tentativi di login falliti sono limitati (5 ogni 15 minuti per indirizzo e per codice socio).
