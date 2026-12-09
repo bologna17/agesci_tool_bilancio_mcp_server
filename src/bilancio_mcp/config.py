@@ -9,13 +9,13 @@ from urllib.parse import urlparse
 @dataclass(frozen=True)
 class ConfigHTTP:
     url_pubblico: str
-    '''Indirizzo pubblico del server, es. https://mcp.servizi.agescibologna.it (senza / finale)'''
+    '''Indirizzo pubblico del server, es. https://bilancio.esempio.it (senza / finale)'''
     host: str = '127.0.0.1'
     porta: int = 8000
     cartella_dati: pathlib.Path = pathlib.Path('dati')
     '''Dove salvare i client OAuth registrati (nessuna credenziale né token)'''
     gestore: Optional[str] = None
-    '''Chi gestisce il servizio, mostrato nella pagina di login (es. "AGESCI Zona di Bologna")'''
+    '''Chi gestisce il servizio, mostrato nella pagina di login (es. "AGESCI Zona di Esempio")'''
     contatto: Optional[str] = None
     '''Contatto mostrato nella pagina di login (es. un indirizzo email)'''
     proxy_fidati: str = '127.0.0.1'
