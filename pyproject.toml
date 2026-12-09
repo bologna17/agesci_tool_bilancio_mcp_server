@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",
+    "uvicorn>=0.30",
     "agesci_tool_bilancio_pyhelper @ git+https://github.com/bologna17/agesci_tool_bilancio_pyhelper.git@v0.2.0",
 ]
 

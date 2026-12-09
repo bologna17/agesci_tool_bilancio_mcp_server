@@ -85,7 +85,27 @@ def pagina_messaggio(config: ConfigHTTP, titolo: str, messaggio: str, status: in
     return _pagina(titolo, corpo, status)
 
 
+def pagina_iniziale(config: ConfigHTTP) -> HTMLResponse:
+    url_mcp = html.escape(config.url_mcp)
+    corpo = f'''
+<h1>Tool Bilancio per assistenti IA</h1>
+<p>Questo servizio permette a un assistente IA (per esempio Claude o Le Chat) di consultare il
+bilancio e inserire voci su AGESCI Tool Bilancio, con i permessi dei tuoi incarichi.</p>
+<p>Per usarlo aggiungi all'assistente un <strong>connettore personalizzato</strong> con questo
+indirizzo:</p>
+<p class="nota"><code>{url_mcp}</code></p>
+<p>Al primo utilizzo l'assistente ti manda alla pagina di accesso di questo servizio: inserisci
+codice socio e password BuonaStrada. Le credenziali servono solo ad accedere a Tool Bilancio e
+non vengono salvate.</p>
+{_piede(config)}'''
+    return _pagina('Tool Bilancio per assistenti IA', corpo)
+
+
 def registra_pagine(server: MCPServer, provider: ProviderOAuth, config: ConfigHTTP):
+
+    @server.custom_route('/', methods=['GET'], include_in_schema=False)
+    async def iniziale(request: Request) -> Response:
+        return pagina_iniziale(config)
 
     @server.custom_route('/login', methods=['GET', 'POST'], include_in_schema=False)
     async def login(request: Request) -> Response:

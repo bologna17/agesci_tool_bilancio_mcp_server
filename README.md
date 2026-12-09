@@ -68,3 +68,17 @@ del server.
 
 Sessioni e token sono solo in memoria: dopo un riavvio del server gli utenti devono rifare il login.
 I tentativi di login falliti sono limitati (5 ogni 15 minuti per indirizzo e per codice socio).
+
+## Dipendenze bloccate
+
+`requirements.txt` contiene le versioni esatte usate in produzione (Python 3.11, Linux x86_64).
+Per rigenerarlo da qualunque macchina, dopo aver cambiato le dipendenze in `pyproject.toml`:
+
+```bash
+pip install --dry-run --ignore-installed --report report.json \
+    --python-version 3.11 --implementation cp --abi cp311 \
+    --platform manylinux_2_36_x86_64 --platform manylinux2014_x86_64 --only-binary=:all: \
+    --target /tmp/vuoto "mcp>=2.3,<3" uvicorn requests pyjwt pytz
+```
+
+e riportare nel file nome e versione dei pacchetti elencati in `report.json` (`install[].metadata`).

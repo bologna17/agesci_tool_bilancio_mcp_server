@@ -217,6 +217,12 @@ async def test_client_registrati_salvati_senza_credenziali(config, http):
     assert not re.search(r'eyJ[\w-]+\.', salvati)  # nessun JWT
 
 
+async def test_pagina_iniziale(http):
+    r = await http.get('/')
+    assert r.status_code == 200
+    assert f'{URL}/mcp' in r.text and 'Zona di Prova' in r.text
+
+
 async def test_health(http):
     r = await http.get('/health')
     assert r.json()['stato'] == 'ok'
