@@ -203,9 +203,10 @@ class ProviderOAuth:
             ),
             sessione=emesso.sessione,
         )
+        # 'Bearer' è il tipo di token OAuth, non una password (falso allarme di bandit)
         return OAuthToken(
             access_token=token,
-            token_type='Bearer',
+            token_type='Bearer',  # nosec B106
             expires_in=max(0, scadenza - int(time.time())),
             scope=' '.join(authorization_code.scopes),
         )
