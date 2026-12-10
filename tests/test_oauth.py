@@ -15,7 +15,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from bilancio_mcp.config import ConfigHTTP
-from bilancio_mcp.server import crea_app_http
+from bilancio_mcp.server import crea_app_http, crea_server_http
 
 from .conftest import B, CODICE_SOCIO, PASSWORD
 
@@ -221,6 +221,30 @@ async def test_pagina_iniziale(http):
     r = await http.get('/')
     assert r.status_code == 200
     assert f'{URL}/mcp' in r.text and 'Zona di Prova' in r.text
+
+
+async def test_pagina_iniziale_nome_e_icona(http):
+    r = await http.get('/')
+    assert '<h1>Tool Bilancio MCP</h1>' in r.text and 'href="/icona.svg"' in r.text
+    assert 'noindex' in r.headers['x-robots-tag']
+
+
+@pytest.mark.parametrize('percorso, tipo, inizio', [
+    ('/robots.txt', 'text/plain', b'User-agent: *\nDisallow: /'),
+    ('/favicon.ico', 'image/x-icon', b'\x00\x00\x01\x00'),
+    ('/icona.png', 'image/png', b'\x89PNG'),
+    ('/icona.svg', 'image/svg+xml', b'<svg'),
+])
+async def test_file_statici(http, percorso, tipo, inizio):
+    r = await http.get(percorso)
+    assert r.status_code == 200 and r.headers['content-type'].startswith(tipo)
+    assert r.content.startswith(inizio)
+
+
+def test_icone_nei_metadati_mcp(config):
+    server, _ = crea_server_http(config)
+    assert server.title == 'Tool Bilancio MCP' and server.website_url == URL
+    assert [i.src for i in server.icons] == [f'{URL}/icona.svg', f'{URL}/icona.png']
 
 
 async def test_health(http):

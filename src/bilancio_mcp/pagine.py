@@ -1,6 +1,8 @@
 '''Pagine web del server: login per il collegamento OAuth e stato del servizio.'''
 import html
 import logging
+import struct
+from importlib.resources import files
 
 import anyio
 from mcp.server.mcpserver import MCPServer
@@ -18,11 +20,25 @@ logger = logging.getLogger(__name__)
 
 INTESTAZIONI_SICUREZZA = {
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    'Content-Security-Policy': ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
+                                "frame-ancestors 'none'; base-uri 'none'"),
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow',
 }
+
+NOME_SERVIZIO = 'Tool Bilancio MCP'
+
+ROBOTS = 'User-agent: *\nDisallow: /\n'
+'''Il servizio non ha niente da indicizzare: le pagine servono solo a chi si collega'''
+
+_STATICI = files(__package__) / 'statici'
+ICONA_SVG = (_STATICI / 'icona.svg').read_bytes()
+ICONA_PNG = (_STATICI / 'icona.png').read_bytes()
+ICONA_ICO = (struct.pack('<HHH', 0, 1, 1)
+             + struct.pack('<BBBBHHII', 192, 192, 0, 0, 1, 32, len(ICONA_PNG), 22) + ICONA_PNG)
+'''favicon.ico con dentro il PNG (formato accettato dai browser moderni)'''
 
 STILE = '''
 body { font-family: system-ui, sans-serif; background: #f4f4f4; color: #222; margin: 0; }
@@ -43,7 +59,8 @@ footer { font-size: .8rem; color: #666; margin-top: 1.5rem; }
 def _pagina(titolo: str, corpo: str, status: int = 200) -> HTMLResponse:
     documento = f'''<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(titolo)}</title><style>{STILE}</style></head>
+<title>{html.escape(titolo)}</title><link rel="icon" href="/icona.svg" type="image/svg+xml">
+<style>{STILE}</style></head>
 <body><main>{corpo}</main></body></html>'''
     return HTMLResponse(documento, status_code=status, headers=INTESTAZIONI_SICUREZZA)
 
@@ -61,8 +78,9 @@ def pagina_login(config: ConfigHTTP, id_richiesta: str, richiesta: RichiestaAcce
     blocco_errore = f'<p class="errore">{html.escape(errore)}</p>' if errore else ''
     corpo = f'''
 <h1>Collegamento a Tool Bilancio</h1>
-<p><strong>{nome_client}</strong> chiede di leggere e inserire voci su AGESCI Tool Bilancio a tuo nome,
-con i permessi dei tuoi incarichi.</p>
+<p><strong>{nome_client}</strong> chiede di leggere, inserire, modificare ed eliminare voci su
+AGESCI Tool Bilancio a tuo nome, con i permessi dei tuoi incarichi. Prima di ogni scrittura
+l'assistente deve chiederti conferma.</p>
 {blocco_errore}
 <form method="post" action="/login">
   <input type="hidden" name="richiesta" value="{html.escape(id_richiesta)}">
@@ -88,17 +106,21 @@ def pagina_messaggio(config: ConfigHTTP, titolo: str, messaggio: str, status: in
 def pagina_iniziale(config: ConfigHTTP) -> HTMLResponse:
     url_mcp = html.escape(config.url_mcp)
     corpo = f'''
-<h1>Tool Bilancio per assistenti IA</h1>
+<h1>{NOME_SERVIZIO}</h1>
 <p>Questo servizio permette a un assistente IA (per esempio Claude o Le Chat) di consultare il
-bilancio e inserire voci su AGESCI Tool Bilancio, con i permessi dei tuoi incarichi.</p>
-<p>Per usarlo aggiungi all'assistente un <strong>connettore personalizzato</strong> con questo
-indirizzo:</p>
+bilancio e di inserire, modificare ed eliminare voci su AGESCI Tool Bilancio, con i permessi dei
+tuoi incarichi.</p>
+<p>Per usarlo aggiungi all'assistente un <strong>connettore personalizzato</strong> con nome
+<strong>{NOME_SERVIZIO}</strong> e questo indirizzo:</p>
 <p class="nota"><code>{url_mcp}</code></p>
 <p>Al primo utilizzo l'assistente ti manda alla pagina di accesso di questo servizio: inserisci
 codice socio e password BuonaStrada. Le credenziali servono solo ad accedere a Tool Bilancio e
 non vengono salvate.</p>
+<p>Prima di scrivere nel bilancio l'assistente riepiloga l'operazione e chiede conferma. Le voci
+consolidate, i saldi iniziali e le raccolte fondi occasionali si gestiscono dall'app web
+<a href="https://bilancio.agesci.it/">bilancio.agesci.it</a>.</p>
 {_piede(config)}'''
-    return _pagina('Tool Bilancio per assistenti IA', corpo)
+    return _pagina(NOME_SERVIZIO, corpo)
 
 
 def registra_pagine(server: MCPServer, provider: ProviderOAuth, config: ConfigHTTP):
@@ -158,6 +180,20 @@ def registra_pagine(server: MCPServer, provider: ProviderOAuth, config: ConfigHT
         logger.info('Login riuscito per socio %s (client %r)', codice, richiesta.client.client_name)
         return RedirectResponse(provider.completa_login(id_richiesta, sessione), status_code=302,
                                 headers=INTESTAZIONI_SICUREZZA)
+
+    def statico(contenuto, tipo: str, cache: str = 'public, max-age=86400'):
+        async def risposta(request: Request) -> Response:
+            return Response(contenuto, media_type=tipo,
+                            headers={'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff'})
+        return risposta
+
+    for percorso, contenuto, tipo in (
+        ('/robots.txt', ROBOTS, 'text/plain'),
+        ('/favicon.ico', ICONA_ICO, 'image/x-icon'),
+        ('/icona.svg', ICONA_SVG, 'image/svg+xml'),
+        ('/icona.png', ICONA_PNG, 'image/png'),
+    ):
+        server.custom_route(percorso, methods=['GET'], include_in_schema=False)(statico(contenuto, tipo))
 
     @server.custom_route('/health', methods=['GET'], include_in_schema=False)
     async def health(request: Request) -> Response:

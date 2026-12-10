@@ -1,6 +1,6 @@
 # Server MCP per AGESCI Tool Bilancio
 
-Permette a capi e tesorieri di leggere e inserire voci di prima nota su
+Permette a capi e tesorieri di leggere, inserire, modificare ed eliminare voci di prima nota su
 [AGESCI Tool Bilancio](https://bilancio.agesci.it/) parlando con un assistente, ciascuno con le
 proprie credenziali e i permessi del proprio incarico.
 
@@ -19,8 +19,17 @@ Tool Bilancio non ha API pubbliche: se il servizio cambia, il server può smette
 | `elenca_tipi_entrata_uscita` | lettura |
 | `cerca_voci` | lettura |
 | `inserisci_voce` | scrittura (nel bilancio reale) |
+| `modifica_voce`, `elimina_voce` | scrittura distruttiva (nel bilancio reale, non si annulla) |
 
-Non è possibile modificare o eliminare voci.
+Le istruzioni e le descrizioni degli strumenti chiedono all'assistente di riepilogare ogni
+scrittura e di farsela confermare dall'utente; le annotazioni MCP (`readOnlyHint`,
+`destructiveHint`) permettono al client di chiedere un'autorizzazione in più. Prima dell'invio il
+server ripete i controlli dell'app web (incarico, anno modificabile e non bloccato, conto, tipo,
+date). Voci consolidate, saldi iniziali e raccolte fondi occasionali restano da gestire nell'app
+web.
+
+Il server si presenta ai client come **Tool Bilancio MCP**, con un'icona servita su `/icona.svg`
+e `/icona.png`. `/robots.txt` chiede ai motori di ricerca di non indicizzare il servizio.
 
 ## Sviluppo
 

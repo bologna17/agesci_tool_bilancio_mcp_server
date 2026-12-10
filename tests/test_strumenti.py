@@ -43,6 +43,7 @@ async def test_elenco_strumenti(mcp):
     assert nomi == {
         'elenca_incarichi', 'scegli_incarico', 'elenca_anni_esercizio', 'scegli_anno_esercizio',
         'elenca_conti', 'elenca_categorie', 'elenca_tipi_entrata_uscita', 'cerca_voci', 'inserisci_voce',
+        'modifica_voce', 'elimina_voce',
     }
 
 
@@ -50,6 +51,16 @@ async def test_annotazioni(mcp):
     strumenti = {t.name: t for t in (await mcp.list_tools()).tools}
     assert strumenti['cerca_voci'].annotations.read_only_hint is True
     assert strumenti['inserisci_voce'].annotations.read_only_hint is False
+    assert strumenti['inserisci_voce'].annotations.destructive_hint is False
+    for nome in ('modifica_voce', 'elimina_voce'):
+        assert strumenti[nome].annotations.read_only_hint is False
+        assert strumenti[nome].annotations.destructive_hint is True
+        assert 'conferma esplicita' in strumenti[nome].description
+
+
+async def test_nome_del_server(mcp):
+    assert mcp.server_info.title == 'Tool Bilancio MCP'
+    assert 'modificare ed eliminare' in mcp.instructions
 
 
 async def test_incarichi(mcp):
@@ -175,3 +186,92 @@ async def test_sessione_scaduta(tb):
         msg = await errore(client, 'elenca_conti')
     assert 'scaduta' in msg and 'login' in msg
     assert payload['accessToken'] not in msg
+
+
+# --- Modifica
+
+async def test_modifica_voce(mcp, tb):
+    tb.post(f'{B}/vocecassa/save', json=voce(3, f'{INIZIO_ANNO}-12-05', uscita=1.0, idtipo=300,
+                                             descrizione='Commissioni bancarie'))
+    r = await chiama(mcp, 'modifica_voce', voce_id=3, descrizione=' Commissioni bancarie ', togli_categoria=True)
+    assert r['messaggio'] == 'Voce modificata'
+    assert r['prima']['descrizione'] == 'Spese bancarie' and r['dopo']['descrizione'] == 'Commissioni bancarie'
+    body = json.loads(salvataggi(tb)[0].request.body)
+    assert body['vocecassa']['id'] == 3 and body['vocecassa']['descrizione'] == 'Commissioni bancarie'
+    assert body['vocecassa']['idcategoria'] is None
+    assert body['vocecassa']['u_importo'] == 1.0 and body['req']['contoid'] == 233
+
+
+async def test_modifica_voce_cambio_verso(mcp, tb):
+    tb.post(f'{B}/vocecassa/save', json=voce(3, f'{INIZIO_ANNO}-12-05', entrata=1.0, idtipo=242))
+    await chiama(mcp, 'modifica_voce', voce_id=3, verso='entrata', importo=1.0, tipo_id=242)
+    inviata = json.loads(salvataggi(tb)[0].request.body)['vocecassa']
+    assert (inviata['e_importo'], inviata['e_idtipo'], inviata['u_importo'], inviata['u_idtipo']) == (
+        1.0, 242, None, None)
+
+
+@pytest.mark.parametrize('argomenti, messaggio', [
+    ({}, 'Nessuna modifica'),
+    ({'importo': 0}, 'maggiore di zero'),
+    ({'descrizione': ' '}, 'vuota'),
+    ({'data': '5/12/2026'}, 'AAAA-MM-GG'),
+    ({'categoria_id': 10, 'togli_categoria': True}, 'non entrambi'),
+    ({'verso': 'entrata'}, 'importo e tipo'),
+    ({'tipo_id': 323}, 'tipo 323'),
+    ({'conto_id': 999}, 'conti attivi'),
+    ({'data': f'{INIZIO_ANNO - 3}-01-01'}, "fuori dall'anno"),
+])
+async def test_modifica_voce_rifiutata_prima_dell_invio(mcp, tb, argomenti, messaggio):
+    assert messaggio in await errore(mcp, 'modifica_voce', voce_id=3, **argomenti)
+    assert salvataggi(tb) == []
+
+
+async def test_modifica_voce_inesistente_o_saldo(mcp, tb):
+    assert '999' in await errore(mcp, 'modifica_voce', voce_id=999, descrizione='x')
+    assert 'non è tra le voci' in await errore(mcp, 'modifica_voce', voce_id=0, descrizione='x')
+    assert salvataggi(tb) == []
+
+
+async def test_modifica_voce_consolidata(mcp, tb):
+    tb.replace('POST', f'{B}/vocecassa/listbyparams', json=[{**voce(3, f'{INIZIO_ANNO}-12-05', uscita=1.0,
+                                                                    idtipo=300), 'consolidata': True}])
+    assert 'consolidata' in await errore(mcp, 'modifica_voce', voce_id=3, descrizione='x')
+    assert salvataggi(tb) == []
+
+
+# --- Eliminazione
+
+def eliminazioni(tb):
+    return [c for c in tb.calls if c.request.url == f'{B}/vocecassa/delete']
+
+
+async def test_elimina_voce(mcp, tb):
+    tb.post(f'{B}/vocecassa/delete', json=2)
+    r = await chiama(mcp, 'elimina_voce', voce_id=2)
+    assert r['messaggio'] == 'Voce eliminata'
+    assert (r['voce_eliminata']['id'], r['voce_eliminata']['descrizione']) == (2, 'Bolletta luce')
+    body = json.loads(eliminazioni(tb)[0].request.body)
+    assert body['voceCassaToDeleteId'] == 2 and body['req']['contoid'] == 238
+
+
+async def test_elimina_voce_inesistente(mcp, tb):
+    assert '999' in await errore(mcp, 'elimina_voce', voce_id=999)
+    assert eliminazioni(tb) == []
+
+
+async def test_elimina_voce_incarico_sola_lettura(mcp, tb):
+    await chiama(mcp, 'scegli_incarico', indice=2)
+    assert 'sola lettura' in await errore(mcp, 'elimina_voce', voce_id=2)
+    assert eliminazioni(tb) == []
+
+
+async def test_elimina_voce_anno_bloccato(mcp, tb):
+    tb.replace('POST', f'{B}/rendiconto/checkifnoteditable', json=True)
+    assert 'bloccato' in await errore(mcp, 'elimina_voce', voce_id=2)
+    assert eliminazioni(tb) == []
+
+
+async def test_elimina_voce_rifiutata(mcp, tb):
+    tb.post(f'{B}/vocecassa/delete', json='Voce non eliminabile')
+    msg = await errore(mcp, 'elimina_voce', voce_id=2)
+    assert 'rifiutato' in msg and 'non eliminabile' in msg

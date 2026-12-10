@@ -12,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from agesci_tool_bilancio_pyhelper import (
+    INVARIATO,
     ROME,
     DettagliVoce,
     ToolBilancioClient,
@@ -32,8 +33,8 @@ logger = logging.getLogger(__name__)
 T = TypeVar('T')
 
 ISTRUZIONI = '''\
-Questo server permette di leggere e inserire voci di prima nota su AGESCI Tool Bilancio,
-con le credenziali e i permessi dell'utente collegato.
+Questo server permette di leggere, inserire, modificare ed eliminare voci di prima nota su
+AGESCI Tool Bilancio, con le credenziali e i permessi dell'utente collegato.
 
 - Si lavora sempre con un incarico (es. tesoriere di gruppo o di zona) e un anno di esercizio
   (dal 1 ottobre al 30 settembre). Se l'utente ha più incarichi, verifica con elenca_incarichi
@@ -42,14 +43,20 @@ con le credenziali e i permessi dell'utente collegato.
 - Prima di inserire una voce usa elenca_conti ed elenca_tipi_entrata_uscita per ottenere gli id:
   non inventarli. Riepiloga all'utente la voce (data, conto, importo, entrata/uscita, tipo,
   descrizione) e chiedi conferma esplicita: ogni inserimento finisce nel bilancio reale.
-- Non è possibile modificare o eliminare voci con questo server: per farlo usare l'app web
-  https://bilancio.agesci.it/.
+- Prima di modificare o eliminare una voce trovala con cerca_voci, mostrala all'utente (e per la
+  modifica indica cosa cambia) e chiedi conferma esplicita per quella voce. Eliminazioni e
+  modifiche non si possono annullare. Non eliminare né modificare più voci con una sola conferma
+  generica: ogni voce va confermata.
+- Le voci consolidate e i saldi iniziali non si modificano né si eliminano da qui: per quelli e
+  per le raccolte fondi occasionali usare l'app web https://bilancio.agesci.it/.
 '''
 
 LETTURA = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 SCELTA = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 SCRITTURA = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
                             open_world_hint=True)
+DISTRUTTIVA = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True,
+                              open_world_hint=True)
 
 MAX_VOCI = 200
 
@@ -320,4 +327,69 @@ def registra_strumenti(server: MCPServer, ottieni_sessione: Callable[[], Session
             inserita = client.post_voce(voce)
             logger.info('Inserita voce %s da socio %s', inserita.id, s.codice_socio)
             return {'messaggio': 'Voce inserita', **_stato(client), 'voce': _voce(inserita)}
+        return await esegui(lavoro)
+
+    @server.tool(annotations=DISTRUTTIVA)
+    async def modifica_voce(
+        voce_id: int,
+        descrizione: Optional[str] = None,
+        data: Optional[str] = None,
+        importo: Optional[float] = None,
+        verso: Optional[Literal['entrata', 'uscita']] = None,
+        tipo_id: Optional[int] = None,
+        conto_id: Optional[int] = None,
+        categoria_id: Optional[int] = None,
+        togli_categoria: bool = False,
+    ) -> dict[str, Any]:
+        '''Modifica una voce esistente dell'incarico e dell'anno attivi: cambiano solo i campi
+        indicati, gli altri restano come sono. MODIFICA IL BILANCIO REALE E NON SI PUÒ ANNULLARE:
+        prima trova la voce con cerca_voci, mostra all'utente la voce e cosa cambia, e chiedi
+        conferma esplicita per quella voce.
+        voce_id da cerca_voci; data AAAA-MM-GG dentro l'anno attivo; importo in euro, maggiore di
+        zero; cambiando verso (entrata/uscita) servono anche importo e tipo_id dello stesso verso;
+        tipo_id da elenca_tipi_entrata_uscita; conto_id da elenca_conti; categoria_id da
+        elenca_categorie, oppure togli_categoria=true per toglierla.
+        Risponde con la voce prima e dopo la modifica.'''
+        giorno = _data(data, 'data')
+        if descrizione is not None:
+            descrizione = descrizione.strip()
+            if not descrizione:
+                raise ToolError('La descrizione non può essere vuota')
+            if len(descrizione) > 250:
+                raise ToolError('La descrizione è troppo lunga (massimo 250 caratteri)')
+        if importo is not None:
+            importo = round(importo, 2)
+            if importo <= 0:
+                raise ToolError("L'importo deve essere maggiore di zero")
+        if togli_categoria and categoria_id is not None:
+            raise ToolError('Indicare categoria_id oppure togli_categoria, non entrambi')
+        if all(v is None for v in (descrizione, giorno, importo, verso, tipo_id, conto_id, categoria_id)) \
+                and not togli_categoria:
+            raise ToolError('Nessuna modifica indicata')
+        categoria = None if togli_categoria else (categoria_id if categoria_id is not None else INVARIATO)
+
+        def lavoro(s: Sessione):
+            client = s.client()
+            prima = client.get_voce(voce_id)
+            salvata = client.update_voce(
+                voce_id, conto_attuale=prima.conto, descrizione=descrizione, data_operazione=giorno,
+                importo=importo, verso=verso, idtipo=tipo_id, conto=conto_id, categoria=categoria)
+            logger.info('Modificata voce %s da socio %s', voce_id, s.codice_socio)
+            return {'messaggio': 'Voce modificata', **_stato(client),
+                    'prima': _voce(prima), 'dopo': _voce(salvata)}
+        return await esegui(lavoro)
+
+    @server.tool(annotations=DISTRUTTIVA)
+    async def elimina_voce(voce_id: int) -> dict[str, Any]:
+        '''Elimina una voce dell'incarico e dell'anno attivi. ELIMINA DAL BILANCIO REALE E NON SI
+        PUÒ ANNULLARE: prima trova la voce con cerca_voci, mostrala all'utente (data, descrizione,
+        importo, conto) e chiedi conferma esplicita per quella voce.
+        voce_id da cerca_voci. Risponde con la voce eliminata.'''
+        def lavoro(s: Sessione):
+            client = s.client()
+            voce = client.get_voce(voce_id)
+            client.valida_eliminazione(voce)
+            client.delete_voce(voce_id, contoid=voce.conto.id if voce.conto else None)
+            logger.info('Eliminata voce %s da socio %s', voce_id, s.codice_socio)
+            return {'messaggio': 'Voce eliminata', **_stato(client), 'voce_eliminata': _voce(voce)}
         return await esegui(lavoro)

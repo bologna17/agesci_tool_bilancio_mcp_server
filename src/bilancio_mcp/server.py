@@ -4,17 +4,18 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import Icon
 from starlette.applications import Starlette
 
 from . import __version__
 from .config import ConfigHTTP
 from .oauth import SCOPE, ProviderOAuth
-from .pagine import registra_pagine
+from .pagine import NOME_SERVIZIO, registra_pagine
 from .sessioni import Sessione, SessioneScaduta
 from .strumenti import ISTRUZIONI, registra_strumenti
 
-NOME = 'tool-bilancio'
-TITOLO = 'AGESCI Tool Bilancio'
+NOME = 'tool-bilancio-mcp'
+TITOLO = NOME_SERVIZIO
 
 
 def crea_server(ottieni_sessione: Callable[[], Sessione], **kwargs) -> MCPServer:
@@ -42,6 +43,11 @@ def crea_server_http(config: ConfigHTTP) -> tuple[MCPServer, ProviderOAuth]:
 
     server = crea_server(
         ottieni_sessione,
+        website_url=config.url_pubblico,
+        icons=[
+            Icon(src=f'{config.url_pubblico}/icona.svg', mime_type='image/svg+xml', sizes=['any']),
+            Icon(src=f'{config.url_pubblico}/icona.png', mime_type='image/png', sizes=['192x192']),
+        ],
         auth_server_provider=provider,
         auth=AuthSettings(
             issuer_url=config.url_pubblico,
