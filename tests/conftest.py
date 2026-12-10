@@ -133,4 +133,14 @@ def tb():
             tipo(323, 'o', 'A.2', 'Oneri bancari - zona', 2, 'z'),
         ])
         rsps.post(f'{B}/rendiconto/checkifnoteditable', json=False)
+        rsps.post(f'{B}/conto/girocontibyparams', json=[])
         yield rsps
+
+
+def giroconto(id, da, a, importo, data, da_voce=None, a_voce=None, note=None):
+    nomi = {233: 'CONTO BANCA', 238: 'CASSA CONTANTI'}
+    return {
+        'girocontoId': id, 'fromVoceCassaId': da_voce or id * 10, 'fromContoId': da, 'fromConto': nomi.get(da),
+        'toVoceCassaId': a_voce or id * 10 + 1, 'toContoId': a, 'toConto': nomi.get(a), 'importo': importo,
+        'dataEffettuazione': f'{data}T00:00:00', 'note': note,
+    }

@@ -43,7 +43,10 @@ async def test_elenco_strumenti(mcp):
     assert nomi == {
         'elenca_incarichi', 'scegli_incarico', 'elenca_anni_esercizio', 'scegli_anno_esercizio',
         'elenca_conti', 'elenca_categorie', 'elenca_tipi_entrata_uscita', 'cerca_voci', 'inserisci_voce',
-        'modifica_voce', 'elimina_voce',
+        'modifica_voce', 'elimina_voce', 'saldi_conti', 'crea_categoria', 'rinomina_categoria',
+        'elimina_categoria', 'crea_conto', 'modifica_conto', 'elimina_conto', 'elenca_giroconti',
+        'crea_giroconto', 'modifica_giroconto', 'elimina_giroconto', 'analizza_movimenti', 'inserisci_voci',
+        'modifica_voci',
     }
 
 
@@ -52,15 +55,19 @@ async def test_annotazioni(mcp):
     assert strumenti['cerca_voci'].annotations.read_only_hint is True
     assert strumenti['inserisci_voce'].annotations.read_only_hint is False
     assert strumenti['inserisci_voce'].annotations.destructive_hint is False
-    for nome in ('modifica_voce', 'elimina_voce'):
+    for nome in ('modifica_voce', 'elimina_voce', 'elimina_categoria', 'elimina_conto', 'elimina_giroconto'):
         assert strumenti[nome].annotations.read_only_hint is False
         assert strumenti[nome].annotations.destructive_hint is True
         assert 'conferma esplicita' in strumenti[nome].description
+    for nome in ('rinomina_categoria', 'modifica_conto', 'modifica_giroconto'):
+        assert strumenti[nome].annotations.destructive_hint is True
+    for nome in ('saldi_conti', 'elenca_giroconti', 'elenca_conti'):
+        assert strumenti[nome].annotations.read_only_hint is True
 
 
 async def test_nome_del_server(mcp):
     assert mcp.server_info.title == 'Tool Bilancio MCP'
-    assert 'modificare ed eliminare' in mcp.instructions
+    assert 'giroconto' in mcp.instructions and 'una sola conferma' in mcp.instructions
 
 
 async def test_incarichi(mcp):

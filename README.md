@@ -1,8 +1,8 @@
 # Server MCP per AGESCI Tool Bilancio
 
-Permette a capi e tesorieri di leggere, inserire, modificare ed eliminare voci di prima nota su
-[AGESCI Tool Bilancio](https://bilancio.agesci.it/) parlando con un assistente, ciascuno con le
-proprie credenziali e i permessi del proprio incarico.
+Permette a capi e tesorieri di gestire su [AGESCI Tool Bilancio](https://bilancio.agesci.it/)
+voci di prima nota, categorie, conti e giroconti, e di importare estratti conto, parlando con un
+assistente, ciascuno con le proprie credenziali e i permessi del proprio incarico.
 
 Usa la libreria non ufficiale
 [agesci_tool_bilancio_pyhelper](https://github.com/bologna17/agesci_tool_bilancio_pyhelper)
@@ -15,11 +15,16 @@ Tool Bilancio non ha API pubbliche: se il servizio cambia, il server può smette
 | --- | --- |
 | `elenca_incarichi`, `scegli_incarico` | lettura / scelta |
 | `elenca_anni_esercizio`, `scegli_anno_esercizio` | lettura / scelta |
-| `elenca_conti`, `elenca_categorie` | lettura |
+| `elenca_conti`, `elenca_categorie`, `elenca_giroconti` | lettura |
 | `elenca_tipi_entrata_uscita` | lettura |
-| `cerca_voci` | lettura |
-| `inserisci_voce` | scrittura (nel bilancio reale) |
-| `modifica_voce`, `elimina_voce` | scrittura distruttiva (nel bilancio reale, non si annulla) |
+| `cerca_voci`, `saldi_conti` | lettura |
+| `analizza_movimenti` | lettura |
+| `inserisci_voce`, `inserisci_voci` | scrittura (nel bilancio reale) |
+| `crea_categoria`, `crea_conto`, `crea_giroconto` | scrittura (nel bilancio reale) |
+| `modifica_voce`, `modifica_voci`, `elimina_voce` | scrittura distruttiva (nel bilancio reale, non si annulla) |
+| `rinomina_categoria`, `elimina_categoria` | scrittura distruttiva |
+| `modifica_conto`, `elimina_conto` | scrittura distruttiva |
+| `modifica_giroconto`, `elimina_giroconto` | scrittura distruttiva |
 
 Le istruzioni e le descrizioni degli strumenti chiedono all'assistente di riepilogare ogni
 scrittura e di farsela confermare dall'utente; le annotazioni MCP (`readOnlyHint`,
@@ -27,6 +32,18 @@ scrittura e di farsela confermare dall'utente; le annotazioni MCP (`readOnlyHint
 server ripete i controlli dell'app web (incarico, anno modificabile e non bloccato, conto, tipo,
 date). Voci consolidate, saldi iniziali e raccolte fondi occasionali restano da gestire nell'app
 web.
+
+### Importazione di estratti conto
+
+Il server non legge file: è l'assistente a leggere l'estratto conto dell'utente (CSV di qualsiasi
+banca, PDF, ...) e a passare a `analizza_movimenti` data, importo con segno e causale di ogni
+riga. Lo strumento indica le righe già registrate (stesso importo sul conto, data vicina), quelle
+che sembrano giroconti e propone tipo e categoria in base alle voci simili dell'anno in corso e
+del precedente; con il saldo finale dell'estratto controlla se il conto torna. `inserisci_voci`
+e `modifica_voci` controllano prima tutte le righe e non scrivono nulla se una non va bene; con
+`solo_verifica` restituiscono la tabella da mostrare all'utente, che conferma una volta sola per
+tutta la tabella. Le scritture avvengono una alla volta, con una breve pausa, e si fermano al
+primo errore indicando cosa è stato salvato. Le eliminazioni restano una per una.
 
 Il server si presenta ai client come **Tool Bilancio MCP**, con un'icona servita su `/icona.svg`
 e `/icona.png`. `/robots.txt` chiede ai motori di ricerca di non indicizzare il servizio.
