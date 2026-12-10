@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agesci-tool-bilancio-mcp"
-version = "0.2.0"
-description = "Server MCP per leggere, inserire, modificare ed eliminare voci su AGESCI Tool Bilancio con le credenziali di ciascun utente"
+version = "0.3.0"
+description = "Server MCP per gestire voci, categorie, conti e giroconti e importare estratti conto su AGESCI Tool Bilancio con le credenziali di ciascun utente"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",
     "uvicorn>=0.30",
-    "agesci_tool_bilancio_pyhelper @ git+https://github.com/bologna17/agesci_tool_bilancio_pyhelper.git@v0.3.0",
+    "agesci_tool_bilancio_pyhelper @ git+https://github.com/bologna17/agesci_tool_bilancio_pyhelper.git@v0.4.0",
 ]
 
 [project.optional-dependencies]
