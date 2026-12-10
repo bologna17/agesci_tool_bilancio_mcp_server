@@ -267,3 +267,10 @@ async def test_modifica_voci_errori(mcp, tb):
     assert 'più volte' in await errore(mcp, 'modifica_voci', modifiche=doppie)
     assert 'nessuna modifica' in await errore(mcp, 'modifica_voci', modifiche=[{'voce_id': 3}])
     assert inviati(tb, '/vocecassa/save') == []
+
+
+def test_gia_presenti_non_confonde_raccolte_fondi_e_voci_con_lo_stesso_id():
+    movimenti = [Movimento(1, G, 5.0, 'a'), Movimento(2, G, 5.0, 'b')]
+    voci = [nota(10, 0, 5.0, 'voce'), nota(10, 0, 5.0, 'raccolta', raccolta_fondi=True)]
+    abbinati = importazione.abbina_gia_presenti(movimenti, voci, 3)
+    assert len(abbinati) == 2 and abbinati[1] is not abbinati[2]

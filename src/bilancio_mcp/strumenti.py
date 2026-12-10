@@ -67,8 +67,10 @@ categorie, i conti e i giroconti, con le credenziali e i permessi dell'utente co
 - I conti possono servire anche come "salvadanai" per soldi destinati a uno scopo (per esempio
   "Tende reparto"), alimentati con giroconti. Ricorda all'utente che compaiono come conti nel
   rendiconto e che il numero di conti aperti è limitato.
-- Le voci consolidate e i saldi iniziali non si modificano né si eliminano da qui: per quelli e
-  per le raccolte fondi occasionali usare l'app web https://bilancio.agesci.it/.
+- Le voci consolidate, i saldi iniziali e i movimenti delle raccolte fondi occasionali (voci
+  con il campo raccolta_fondi) compaiono negli elenchi e contano nei saldi, ma non si
+  modificano né si eliminano da qui: per quelli, e per registrare nuove raccolte fondi, usare
+  l'app web https://bilancio.agesci.it/.
 '''
 
 LETTURA = ToolAnnotations(read_only_hint=True, open_world_hint=True)
@@ -164,6 +166,8 @@ def _voce(v: VoceBilancio) -> dict[str, Any]:
         } if dettagli else None,
         'categoria': v.categoria.label if v.categoria else None,
         'consolidata': bool(v.consolidata),
+        **({'raccolta_fondi': {'id': v.id_raccolta_fondi, 'nome': v.denominazione_evento_rf or v.descrizione_rf}}
+           if v.is_movimento_raccolta_fondi else {}),
     }
 
 
@@ -486,22 +490,37 @@ def registra_strumenti(server: MCPServer, ottieni_sessione: Callable[[], Session
     @server.tool(annotations=LETTURA)
     async def saldi_conti(data_a: Optional[str] = None) -> dict[str, Any]:
         '''Saldo di ogni conto attivo nell'anno attivo, fino alla data indicata (AAAA-MM-GG,
-        compresa) o a oggi. Il saldo è calcolato sommando saldo iniziale e voci, compresi i
-        giroconti. Utile per i conti usati come salvadanai e per confrontare la banca con
-        l'estratto conto.'''
+        compresa) o a oggi, calcolato come nella pagina dei conti dell'app web: saldo iniziale
+        dell'anno più entrate meno uscite, compresi giroconti e movimenti delle raccolte fondi.
+        Per ogni conto indica anche saldo iniziale, entrate e uscite. Utile per i conti usati come
+        salvadanai e per confrontare la banca con l'estratto conto.'''
         fino_a = _data(data_a, 'data_a')
 
         def lavoro(s: Sessione):
             client = s.client()
             voci = client.list_voci(data_a=fino_a, includi_saldi_calcolati=True)
-            saldi: dict[int, float] = {c.id: 0.0 for c in client.conti}
+            parti = {c.id: {'iniziale': 0.0, 'entrate': 0.0, 'uscite': 0.0} for c in client.conti}
             for v in voci:
-                if v.conto is not None and v.conto.id in saldi:
-                    saldi[v.conto.id] += v.importo
-            conti = [{'id': c.id, 'nome': c.label, 'tipo': c.tipoconto_str, 'saldo': round(saldi[c.id], 2)}
-                     for c in client.conti]
+                if v.conto is None or v.conto.id not in parti:
+                    continue
+                p = parti[v.conto.id]
+                if v.is_saldo_calcolato or v.is_saldoiniziale or v.is_saldoiniziale_manuale:
+                    p['iniziale'] += v.importo
+                elif v.importo > 0:
+                    p['entrate'] += v.importo
+                else:
+                    p['uscite'] -= v.importo
+            conti = []
+            for c in client.conti:
+                p = parti[c.id]
+                conti.append({
+                    'id': c.id, 'nome': c.label, 'tipo': c.tipoconto_str,
+                    'saldo_iniziale': round(p['iniziale'], 2), 'entrate': round(p['entrate'], 2),
+                    'uscite': round(p['uscite'], 2), 'saldo': round(p['iniziale'] + p['entrate'] - p['uscite'], 2),
+                })
             return {**_stato(client), 'fino_al': (fino_a or datetime.date.today()).isoformat(), 'conti': conti,
-                    'totale': round(sum(saldi.values()), 2)}
+                    'totale_saldi_iniziali': round(sum(c['saldo_iniziale'] for c in conti), 2),
+                    'totale': round(sum(c['saldo'] for c in conti), 2)}
         return await esegui(lavoro)
 
     @server.tool(annotations=SCRITTURA)
@@ -700,10 +719,12 @@ def registra_strumenti(server: MCPServer, ottieni_sessione: Callable[[], Session
             tutte = client.list_voci(includi_saldi_calcolati=True)
             giroconti = client.list_giroconti()
             voci_anno = _voci_note([v for v in tutte if not v.is_saldo_calcolato], giroconti)
-            storico = [v for v in voci_anno if not (v.tipo_id is None and v.giroconto_id is None)]
+            storico = [v for v in voci_anno
+                       if not v.raccolta_fondi and not (v.tipo_id is None and v.giroconto_id is None)]
             precedente = _anno_precedente(client) if usa_anno_precedente else None
             if precedente is not None:
-                storico += _voci_note(client.list_voci(anno=precedente), [], client=client)
+                storico += [v for v in _voci_note(client.list_voci(anno=precedente), [], client=client)
+                            if not v.raccolta_fondi]
             analisi = importazione.analizza(righe, conto_id, voci_anno, storico, tolleranza)
 
             inizio, fine = anno.start.astimezone(ROME).date(), anno.end.astimezone(ROME).date()
@@ -961,7 +982,8 @@ def _voci_note(voci: list[VoceBilancio], giroconti: list[Giroconto],
         if client is not None:
             verso = 'entrata' if v.is_entrata else 'uscita'
             tipo_id = tipi_attuali.get((verso, (tipo or '').strip().lower()))
-        giroconto_id, altro = per_voce.get(v.id, (None, None))
+        # I movimenti delle raccolte fondi hanno id di un'altra tabella: non vanno confusi con le voci
+        giroconto_id, altro = (None, None) if v.is_movimento_raccolta_fondi else per_voce.get(v.id, (None, None))
         risultato.append(importazione.VoceNota(
             id=v.id,
             data=v.data_operazione.astimezone(ROME).date() if v.data_operazione else None,
@@ -975,5 +997,6 @@ def _voci_note(voci: list[VoceBilancio], giroconti: list[Giroconto],
             giroconto_id=giroconto_id,
             altro_conto_id=altro,
             anno_precedente=client is not None,
+            raccolta_fondi=v.is_movimento_raccolta_fondi,
         ))
     return risultato

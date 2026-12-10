@@ -75,6 +75,8 @@ class VoceNota:
     altro_conto_id: Optional[int] = None
     '''Per le voci di un giroconto, il conto dall'altra parte'''
     anno_precedente: bool = False
+    raccolta_fondi: bool = False
+    '''Movimento di una raccolta fondi: conta per i doppioni, non per i suggerimenti'''
     parole: frozenset = field(default=frozenset(), repr=False)
 
     def __post_init__(self):
@@ -93,6 +95,7 @@ class VoceNota:
             'importo': round(self.importo, 2),
             'conto_id': self.conto_id,
             **({'giroconto_id': self.giroconto_id} if self.giroconto_id else {}),
+            **({'raccolta_fondi': True} if self.raccolta_fondi else {}),
         }
 
 
@@ -110,9 +113,9 @@ def abbina_gia_presenti(movimenti: list[Movimento], voci_conto: list[VoceNota],
             distanza = abs((v.data - m.data).days)
             if distanza <= tolleranza_giorni:
                 somiglianza = similitudine(parole(m.causale), v.parole)
-                candidati.append((distanza, -somiglianza, m.indice, v.id, v))
+                candidati.append((distanza, -somiglianza, m.indice, (v.raccolta_fondi, v.id), v))
     abbinati: dict[int, VoceNota] = {}
-    usate: set[int] = set()
+    usate: set[tuple] = set()
     for _, _, indice, voceid, voce in sorted(candidati, key=lambda c: c[:4]):
         if indice not in abbinati and voceid not in usate:
             abbinati[indice] = voce

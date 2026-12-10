@@ -7,7 +7,7 @@ from mcp import Client
 from bilancio_mcp.server import crea_server
 from bilancio_mcp.sessioni import Sessione
 
-from .conftest import B, CODICE_SOCIO, INIZIO_ANNO, OGGI, PASSWORD, conto, giroconto, voce
+from .conftest import B, CODICE_SOCIO, INIZIO_ANNO, OGGI, PASSWORD, VOCI, conto, giroconto, voce
 
 pytestmark = pytest.mark.anyio
 
@@ -186,3 +186,17 @@ async def test_incarico_sola_lettura(mcp, tb):
 
 def test_voce_fixture():
     assert voce(1, str(OGGI), uscita=1.0)['u_importo'] == 1.0
+
+
+async def test_saldi_conti_con_parti_e_raccolte_fondi(mcp, tb):
+    rf = {**voce(0, f'{INIZIO_ANNO}-12-10', idconto=238, entrata=200.0), 'descrizione': 'Vendita torte',
+          'idRaccoltaFondi': 4, 'is_movimento_rf': True, 'denominazioneEventoRF': 'Torte'}
+    tb.replace('POST', f'{B}/vocecassa/listbyparams', json=VOCI + [rf])
+    r = await chiama(mcp, 'saldi_conti')
+    banca, cassa = r['conti']
+    assert (banca['saldo_iniziale'], banca['entrate'], banca['uscite'], banca['saldo']) == (261.1, 120.0, 1.0, 380.1)
+    assert (cassa['saldo_iniziale'], cassa['entrate'], cassa['uscite'], cassa['saldo']) == (0.0, 200.0, 45.5, 154.5)
+    assert r['totale_saldi_iniziali'] == 261.1 and r['totale'] == 534.6
+    assert json.loads(tb.calls[-1].request.body)['loadMovimentiGroupedRF'] is True
+    v = await chiama(mcp, 'cerca_voci', conto_id=238)
+    assert [x.get('raccolta_fondi') for x in v['voci']][:2] == [{'id': 4, 'nome': 'Torte'}, None]
